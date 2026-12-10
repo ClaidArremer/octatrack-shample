@@ -1,0 +1,115 @@
+diff --git a/modules/stems/stems.s b/modules/stems/stems.s
+--- a/modules/stems/stems.s
++++ b/modules/stems/stems.s
+@@ -264,6 +264,8 @@
+ stems_frames:    .long   0          | frames recorded (= stems_wr)
+ stems_peak:      .long   0          | the take's largest ring fill, frames; reset at the arm
+         .global stems_tracks, stems_hold, stems_probe, stems_probe_res
++        .global stems_shp_hold, stems_shp_take, stems_fmt_pool, stems_fmt_take, shp_pool, shp_take, stems_action
++        .global stems_shp_len
+         .global stems_fmt, stems_nf, stems_ftab, stems_fbytes
+ stems_tracks:    .long   0x01       | the sources: bits 0-7 T1-T8, 8 MAIN, 9 CUE, 10 AB, 11 CD;
+                                     | 12-15 A, B, C, D left out while their pair is mono
+@@ -375,6 +377,11 @@
+ stat_buf1:       .space  16
+ peak_buf0:       .space  16
+ peak_buf1:       .space  16
++stems_shp_hold:  .long   0          | SHAMPLE: non-zero keeps an ARMED take waiting for its bar
++stems_shp_take:  .long   0          | SHAMPLE: non-zero names this take SHAMPLE's way
++stems_shp_len:   .long   0          | SHAMPLE: non-zero cuts each file to this many samples (its bars, exactly)
++stems_fmt_pool:  .long   fmt_pool   | the pool's format (SHAMPLE sets shp_pool)
++stems_fmt_take:  .long   fmt_take   | the prefix's format (SHAMPLE sets shp_take)
+ stems_name:      .space  16         | YYMMDD-HHMM, or YYMMDD-HHMM-<n> for take n of a minute
+ stems_path:      .space  PATH_MAX   | <set>/AUDIO/!STEMS/<name>/<name>: every file's prefix
+ stems_fpath:     .space  PATH_MAX   | <set>/AUDIO/!STEMS/<name>/<name>-<file>.wav
+@@ -401,6 +408,9 @@
+         .balign 4
+ bus_names:  .long   nm_main, nm_cue, nm_ab, nm_cd, nm_a, nm_b, nm_c, nm_d
+ nm_main:    .asciz  "-MAIN.wav"
++nm_wav:     .asciz  ".wav"                   | SHAMPLE's one file
++shp_pool:   .asciz  "/AUDIO/SHAMPLE"
++shp_take:   .asciz  "/AUDIO/SHAMPLE/SHAMPLE %s"
+ nm_cue:     .asciz  "-CUE.wav"
+ nm_ab:      .asciz  "-AB.wav"
+ nm_cd:      .asciz  "-CD.wav"
+@@ -1555,6 +1565,8 @@
+         bne.s   .Lh_rec
+         tst.l   %d2                 | ARMED
+         bne.w   .Lh_out             | still stopped (0 or 2)
++        tst.l   stems_shp_hold      | SHAMPLE: not before its bar
++        bne.w   .Lh_out
+         bsr.w   stems_layout        | latch the layout
+         moveq   #ST_RECORDING,%d0
+         move.l  %d0,stems_state
+@@ -2949,9 +2961,9 @@
+         bra.s   .Lep_fail
+ .Lep_set_end:
+         clr.b   (%a1)
+-        pea     fmt_pool
++        move.l  stems_fmt_pool,-(%sp)
+         move.l  %a1,-(%sp)
+-        jsr     SPRINTF             | append /AUDIO/!STEMS
++        jsr     SPRINTF             | append /AUDIO/!STEMS (SHAMPLE: /AUDIO/SHAMPLE)
+         addq.l  #8,%sp
+         bsr.w   stems_mkdir_missing
+         rts
+@@ -2985,7 +2997,7 @@
+         beq.s   .Lp_fail            | an empty set path: no set mounted
+         pea     stems_name
+         pea     stems_name
+-        pea     fmt_take
++        move.l  stems_fmt_take,-(%sp)
+         move.l  %a1,-(%sp)
+         jsr     SPRINTF
+         lea     16(%sp),%sp
+@@ -3023,6 +3035,9 @@
+         lsl.l   #2,%d0
+         lea     bus_names,%a0
+         movea.l (%a0,%d0.l),%a0
++        tst.l   stems_shp_take      | SHAMPLE: MAIN's file is the prefix and .wav
++        beq.s   .Lm_name
++        lea     nm_wav,%a0
+ .Lm_name:
+         move.b  (%a0)+,(%a1)+
+         bne.s   .Lm_name
+@@ -3085,6 +3100,26 @@
+ | lookups, each as costly as an open under the port (27 Oct 2026).
+ | Clobbers d0-d1/a0-a1.
+ stems_name_taken:
++        tst.l   stems_shp_take      | SHAMPLE: taken when its file is on the card
++        beq.s   .Lnt_stems
++        lea     stems_path,%a0
++        lea     stems_fpath,%a1
++.Lnt_cp:
++        move.b  (%a0)+,(%a1)+
++        bne.s   .Lnt_cp
++        subq.l  #1,%a1
++        lea     nm_wav,%a0
++.Lnt_cp2:
++        move.b  (%a0)+,(%a1)+
++        bne.s   .Lnt_cp2
++        movea.l FS_EXISTS_PTR,%a0
++        pea     stems_fpath
++        jsr     (%a0)
++        addq.l  #4,%sp
++        tst.l   %d0
++        bne.s   .Lnt_taken
++        rts
++.Lnt_stems:
+         bsr.w   stems_log_path
+         movea.l FS_EXISTS_PTR,%a0
+         pea     stems_fpath
+@@ -3546,7 +3581,12 @@
+         mulu.l  %d0,%d1                     | block align
+         move.l  %d3,%d0
+         divu.l  %d1,%d0
+-        lea     stems_fsmp,%a0
++        move.l  stems_shp_len,%d2           | SHAMPLE: its bars exactly, when the take ran past them
++        beq.s   1f
++        cmp.l   %d2,%d0
++        bls.s   1f
++        move.l  %d2,%d0
++1:      lea     stems_fsmp,%a0
+         move.l  %d0,(%a0,%d4.l*4)           | its samples, for its .ot
+         mulu.l  %d1,%d0
+         move.l  %d0,%d3                     | whole frames of this file only
