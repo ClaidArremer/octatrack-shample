@@ -8,7 +8,7 @@ REC recorder. You build it into an image from your own copy of OS 1.40C.
 
 By Robbie (designed and tested on an Octatrack MKII). GPL-3.0.
 
-> **Status: build 37** (10 Dec 2026), the build running on Robbie's Octatrack.
+> **Status: build 38** (10 Dec 2026), the build running on Robbie's Octatrack.
 
 > **Also for the Octatrack, each in its own repo:** [OCTASEQ](https://github.com/ClaidArremer/octatrack-octaseq) (sequencer types, an arp and a scale keyboard), [DIGISLICE](https://github.com/ClaidArremer/octatrack-digislice) (a slice machine for sample chains), [MOCKTRON](https://github.com/ClaidArremer/octatrack-mocktron) (a master stage on the main outs) and [MASHUP](https://github.com/ClaidArremer/octatrack-mashup) (beat-repeat and stutter on the main outs). Each builds on its own, or together in one image.
 
